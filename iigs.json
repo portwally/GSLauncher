@@ -1,0 +1,8 @@
+{
+  "name": "GSLauncher",
+  "disk": "build/GSLauncher.po",
+  "folder": "GSLauncher",
+  "homepage": "https://portwally.com/GSLauncher/",
+  "manual": "https://portwally.com/GSLauncher/GSLauncher-Manual.pdf",
+  "saves": ["Launcher.Slots"]
+}

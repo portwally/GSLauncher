@@ -153,7 +153,7 @@ for entry, words in sorted(INDEX, key=lambda e: e[0].lstrip("0123456789").lower(
 s = s.replace("<!--INDEX-->", "\n".join(ix))
 
 # paths: the pictures and the style sheet, from build/manual
-s = s.replace('src="../img/', f'src="file://{DOCS}/img/').replace('href="manual.css"', f'href="file://{DOCS}/manual/manual.css"')
+s = s.replace('src="../screens/', f'src="file://{DOCS}/screens/').replace('href="manual.css"', f'href="file://{DOCS}/manual/manual.css"')
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 open(OUT, "w", encoding="utf-8").write(s)
 print("build/manual/manual.html:", len(chapters), "chapters")

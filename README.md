@@ -4,7 +4,7 @@ A program launcher for the Apple IIgs (GS/OS, System 6).
 
 GSLauncher shows your favourite applications in one small window, each with its Finder icon, its name and the date of the file. Click one and it starts. Quit that program and you are back in the launcher. You can make it the program GS/OS starts at boot, so your applications are one click away without opening the Finder and digging through folders.
 
-![GSLauncher](docs/launcher.png)
+![GSLauncher](art/title.png)
 
 The **[User's Guide](docs/GSLauncher-Manual.pdf)** (48 pages, PDF) explains everything, set like an Apple guide of 1986.
 

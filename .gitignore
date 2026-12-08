@@ -1,3 +1,12 @@
 build/
 .DS_Store
+.claude/settings.local.json
+# MAME's own folders when it runs from here
+cfg/
+nvram/
+snap/
+# Merlin 32's leftovers
+*_Output.txt
+_FileInformation.txt
+error_output.txt
 src/builddate.s

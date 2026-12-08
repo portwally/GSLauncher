@@ -1,8 +1,8 @@
 #!/bin/bash
-# Takes the screenshots of the guide (docs/img/*.png) in MAME, with test/run.sh.
+# Takes the screenshots of the guide (docs/screens/*.png) in MAME, with test/run.sh.
 cd "$(dirname "$0")/.."
-IMG=docs/img; mkdir -p $IMG
-# run SLOTS SECONDS KEYS SHOTS: the shots copied to docs/img by their names
+IMG=docs/screens; mkdir -p $IMG
+# run SLOTS SECONDS KEYS SHOTS: the shots copied to docs/screens by their names
 run() {
     SLOTS="$1" RUN_SECONDS="$2" KEYS="$3" SHOTS="$4" ./test/run.sh > /dev/null 2>&1
     for s in ${4//,/ }; do n="${s#*:}"; cp "build/test/screens/$n.png" "$IMG/$n.png" || echo "no $n"; done
