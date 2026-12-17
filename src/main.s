@@ -3003,12 +3003,125 @@ OpenFile    sta   OpenParms+8
 *-------------------------------------------------------------
 * A slot's file: its type, date and icon
 *-------------------------------------------------------------
-ScanAll     stz   T6
-:l          lda   T6
+* ScanAll: every slot's file (type, date, there?), then their icons as
+* FindIcon finds them, but with each disk's Icons folder read once for
+* all its slots, not once a slot
+ScanAll     stz   ScanI
+:f          lda   ScanI
+            cmp   NSlots
+            bcs   :icons
+            jsr   FileInfo
+            lda   ScanI
+            asl
+            tax
+            stz   SlotHas,x
+            lda   SlotOK,x          ; SlotTry: 0 to look, 1 done (missing:
+            eor   #1                ; nothing to look for)
+            sta   SlotTry,x
+            inc   ScanI
+            bra   :f
+:icons      stz   IcMode
+            stz   ScanI             ; first each slot's own folder's Icons
+:p1         lda   ScanI
+            cmp   NSlots
+            bcs   :p2
+            asl
+            tax
+            lda   SlotTry,x
+            bne   :n1
+            lda   ScanI
+            jsr   SlotSetup
+            bcs   :done1
+            lda   DirLen
+            cmp   FRoot
+            beq   :n1               ; (at the top of its disk: later)
+            ldx   DirLen
+            jsr   CopyPart
+            jsr   ScanDir
+            bcs   :n1
+:done1      lda   ScanI             ; (found, or no ':' in its path)
+            asl
+            tax
+            lda   #1
+            sta   SlotTry,x
+:n1         inc   ScanI
+            bra   :p1
+:p2         stz   ScanI             ; then each disk's Icons, once
+:l2         lda   ScanI
             cmp   NSlots
             bcs   :x
-            jsr   Refresh
-            inc   T6
+            asl
+            tax
+            lda   SlotTry,x
+            bne   :n2
+            lda   ScanI
+            jsr   SlotSetup
+            bcs   :n2
+            ldx   FRoot
+            stx   RootLen
+            jsr   CopyPart          ; ScanPath: its disk's Icons
+            jsr   ScanDirAll        ; (MatchSlots for each icon file)
+            jsr   MarkSlots
+:n2         inc   ScanI
+            bra   :l2
+:x          rts
+
+* SlotSetup: A = a slot: CurI, CurType, SP1 (its path), AppName, DirLen,
+* FRoot (carry set: no ':' in it)
+SlotSetup   sta   CurI
+            asl
+            tax
+            lda   SlotType,x
+            sta   CurType
+            lda   CurI
+            jsr   PathOf
+            sta   SP1
+            jsr   SetAppName
+            bcs   :x
+            jsr   RootSep
+            bcs   :x
+            sty   FRoot
+            clc
+:x          rts
+
+* MatchSlots: the icon file in memory against the slots from ScanI on,
+* on the same disk, still to look for
+MatchSlots  lda   ScanI
+            sta   MatchJ
+:l          lda   MatchJ
+            cmp   NSlots
+            bcs   :x
+            asl
+            tax
+            lda   SlotTry,x
+            ora   SlotHas,x
+            bne   :n
+            lda   MatchJ
+            jsr   SameRootS
+            bcs   :n
+            lda   MatchJ
+            jsr   SlotSetup
+            bcs   :n
+            jsr   MatchIcons
+:n          inc   MatchJ
+            bra   :l
+:x          rts
+
+* MarkSlots: the slots from ScanI on, on that disk: done (SlotTry 1)
+MarkSlots   lda   ScanI
+            sta   MatchJ
+:l          lda   MatchJ
+            cmp   NSlots
+            bcs   :x
+            lda   MatchJ
+            jsr   SameRootS
+            bcs   :n
+            lda   MatchJ
+            asl
+            tax
+            lda   #1
+            sta   SlotTry,x
+:n          inc   MatchJ
             bra   :l
 :x          rts
 
@@ -3774,7 +3887,10 @@ ScanDirAll  ldx   #ScanPath
 
 * MatchAll: the icon file in memory against the apps from FoundI on,
 * on the same disk, with no icon yet
-MatchAll    lda   FoundI
+MatchAll    lda   IcMode            ; (the slots: MatchSlots)
+            bne   :f
+            jmp   MatchSlots
+:f          lda   FoundI
             sta   MatchJ
 :l          lda   MatchJ
             cmp   NFound
@@ -3820,7 +3936,13 @@ MarkTried   lda   FoundI
 * SameRoot: A = a found app: carry clear if it is on the disk whose name
 * is the first RootLen characters of ScanPath
 SameRoot    jsr   FoundPtr
-            lda   [Ptr]
+            bra   SameRootP
+* SameRootS: the same for a slot
+SameRootS   jsr   PathOf
+            sta   Ptr
+            lda   MyBank
+            sta   Ptr+2
+SameRootP   lda   [Ptr]
             cmp   RootLen
             beq   :no
             bcc   :no
@@ -5702,6 +5824,7 @@ FRoot       dw    0
 RootLen     dw    0
 SmA         dw    0
 SmB         dw    0
+ScanI       dw    0
 NVols       dw    0
 BootIdx     dw    $FFFF
 BootLen     dw    0
@@ -5836,6 +5959,7 @@ FilePath    ds    PathSz
 SlotType    ds    MaxSlots*2
 SlotHas     ds    MaxSlots*2
 SlotOK      ds    MaxSlots*2
+SlotTry     ds    MaxSlots*2        ; (ScanAll: 0 its icon to look for, 1 done)
 SlotName    ds    MaxSlots*NameSz
 SlotDate    ds    MaxSlots*DateSz
 SlotPath    ds    MaxSlots*PathSz
