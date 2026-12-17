@@ -127,6 +127,19 @@ for sid, label, title, secs in chapters:
 s = s.replace("<!--TOC-->", "\n".join(toc))
 
 # the index: the pages where each entry's words are, from the preface on (not the index itself)
+# whole words only ("star" is not "start"), with an ending: s, es, ed or ing
+def word_re(w):
+    return r"(?<![\w-])" + re.escape(w) + r"(?:s|es|ed|ing)?(?![\w])"
+# 6, 7, 8, 9 as 6-9 (an en dash)
+def page_ranges(ps):
+    out, i = [], 0
+    while i < len(ps):
+        j = i
+        while j + 1 < len(ps) and ps[j + 1] == ps[j] + 1:
+            j += 1
+        out.append(str(ps[i]) if j == i else f"{ps[i]}\u2013{ps[j]}")
+        i = j + 1
+    return ", ".join(out)
 first = int(marks.get("preface", 0) or 0)
 last = int(marks.get("index", 0) or 0)
 ix = []
@@ -139,9 +152,9 @@ for entry, words in sorted(INDEX, key=lambda e: e[0].lstrip("0123456789").lower(
         if last and p >= last:
             continue
         flat = re.sub(r"-\n", "", t).replace("\n", " ")
-        if any(w in flat for w in words):
+        if any(re.search(word_re(w), flat) for w in words):
             found.append(p)
-    nums = ", ".join(str(p) for p in found[:8]) if texts else "00, 00, 00"
+    nums = page_ranges(found) if texts else "00, 00, 00"
     l = entry.lstrip("0123456789")[:1].upper()
     if entry[0].isdigit():
         l = "#"

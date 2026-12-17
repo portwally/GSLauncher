@@ -44,6 +44,7 @@ Start       phk
             Tool  _InitCursor
             Tool  _WaitCursor       ; (finding the icons takes a moment)
             jsr   LoadSlots
+            jsr   ViewChecks        ; (the View menu's checks, as the file has them)
             jsr   ScanAll
             jsr   Layout
             jsr   MakeWindow
@@ -151,9 +152,9 @@ HitSlot     lda   ClickPt+2         ; the column
             sbc   #Margin
             bcc   :no
             ldx   #0
-:c          cmp   #CellW
+:c          cmp   CW
             bcc   :col
-            sbc   #CellW
+            sbc   CW
             inx
             bra   :c
 :col        cpx   Cols
@@ -165,9 +166,9 @@ HitSlot     lda   ClickPt+2         ; the column
             sbc   #Margin
             bcc   :no
             ldx   #0
-:r          cmp   #CellH
+:r          cmp   RH
             bcc   :row
-            sbc   #CellH
+            sbc   RH
             inx
             bra   :r
 :row        lda   T0                ; row * Cols + column
@@ -422,6 +423,7 @@ MenuTab     da    iAbout,About
             da    iViewD,ViewDate
             da    iViewU,ViewUsed
             da    iViewC,ViewCount
+            da    iNums,ToggleNums
             da    iClean,CleanSlots
             da    iRestart,Restart
             da    iShut,ShutDown
@@ -454,6 +456,7 @@ iViewC      equ   287
 iClean      equ   288
 iRestart    equ   289
 iShut       equ   290
+iNums       equ   291
 
 Help1       ldx   #Page1
             jmp   ShowPage
@@ -1005,7 +1008,10 @@ InputBox    pha
             cmp   #' '
             bcs   :jx1028_0
             jmp   :wait
-:jx1028_0
+:jx1028_0   jsr   BadChar           ; (not one that breaks the slots file)
+            bcc   :jx1028_1
+            jmp   :wait
+:jx1028_1
             cpx   #NameMax
             bcc   :jx1032_0
             jmp   :wait
@@ -1040,8 +1046,16 @@ Layout      stz   TopOff            ; (tabs above the slots: 2 pages or more)
             bcc   :nt
             lda   #TabH
             sta   TopOff
-:nt         lda   NSlots
-            cmp   #MaxCols+1
+:nt         lda   #CellW            ; (cells: 120 wide, 104 when 6 a row)
+            sta   CW
+            lda   NSlots
+            cmp   #MaxCols*3+1      ; more than 3 rows of 5: 6 a row
+            bcc   :c5
+            lda   #CellW6
+            sta   CW
+            lda   #MaxCols+1
+            bra   :b
+:c5         cmp   #MaxCols+1
             bcc   :a
             lda   #MaxCols
 :a          cmp   #MinCols
@@ -1062,19 +1076,38 @@ Layout      stz   TopOff            ; (tabs above the slots: 2 pages or more)
 :r1         lda   #Margin*2         ; width
             ldx   Cols
 :w          clc
-            adc   #CellW
+            adc   CW
             dex
             bne   :w
             sta   WinW
-            lda   #Margin*2         ; height
+            lda   #CellH            ; rows of 52, or 50 when they don't fit
+            sta   RH
+:rh         lda   #Margin*2         ; height
             ldx   Rows
 :h          clc
-            adc   #CellH
+            adc   RH
             dex
             bne   :h
             clc
             adc   TopOff
             sta   WinH
+            cmp   #WinRoom+1
+            bcc   :hok
+            lda   RH
+            cmp   #CellHMin+1
+            bcc   :hcut
+            dec   RH
+            dec   RH
+            bra   :rh
+:hcut       lda   #WinRoom          ; (the bottom margin off the screen)
+            sta   WinH
+:hok        lda   #200              ; its top: 40, higher when it is tall
+            sec
+            sbc   WinH
+            cmp   #WinTop
+            bcc   :wy
+            lda   #WinTop
+:wy         sta   WinY
             lda   #640              ; centred
             sec
             sbc   WinW
@@ -1085,7 +1118,7 @@ Layout      stz   TopOff            ; (tabs above the slots: 2 pages or more)
             sta   ContRect+4
             lda   WinW
             sta   ContRect+6
-            lda   #WinTop           ; where on the screen (for NewWindow)
+            lda   WinY              ; where on the screen (for NewWindow)
             sta   WinParms+62
             clc
             adc   WinH
@@ -1121,7 +1154,8 @@ Relayout    jsr   Layout
             Tool  _SizeWindow
             lda   WinL
             pha
-            pea   WinTop
+            lda   WinY
+            pha
             PushLongAt WinPtr
             Tool  _MoveWindow
 * Redraw: all of it drawn again (on the next update)
@@ -1191,11 +1225,16 @@ DrawSlot    sta   CurI
 :icon       sta   SP1
             ldy   #6                ; width (icon pixels: two screen pixels)
             lda   (SP1),y
-            cmp   #CellW/2
-            bcc   :wok
-            lda   #CellW/2-2
-:wok        sta   T0
-            lda   #CellW            ; x: centred
+            sta   T0
+            lda   CW
+            lsr
+            cmp   T0
+            beq   :wclip
+            bcs   :wok0
+:wclip      dec
+            dec
+            sta   T0
+:wok0       lda   CW                ; x: centred
             sec
             sbc   T0
             sbc   T0
@@ -1240,7 +1279,9 @@ DrawSlot    sta   CurI
             jsr   ThirdLine         ; (file date, last used or launches)
             ldy   #48
             jsr   CellText
-            lda   CurI              ; 1-9: the key that starts it
+            lda   ShowNums          ; 1-9: the key that starts it (View menu)
+            beq   :nonum
+            lda   CurI
             cmp   #9
             bcs   :nonum
             clc
@@ -1276,11 +1317,14 @@ DrawSlot    sta   CurI
             sta   FrRect+2
             lda   CellY
             clc
-            adc   #CellH-1
+            adc   RH
+            dec
             sta   FrRect+4
             lda   CellX
             clc
-            adc   #CellW-2
+            adc   CW
+            dec
+            dec
             sta   FrRect+6
             PushLong FrRect
             Tool  _FrameRect
@@ -1296,8 +1340,14 @@ CellText    tya
             jsr   CopyC
 :fit        ldx   #LineBuf
             jsr   StrWidth
-            cmp   #CellW-6
-            bcc   :ok
+            sta   T0
+            lda   CW
+            sec
+            sbc   #6
+            cmp   T0
+            beq   :long
+            bcs   :ok0
+:long
             ldx   #0                ; too wide: the last letter off
 :e          lda   LineBuf,x
             and   #$FF
@@ -1312,8 +1362,9 @@ CellText    tya
             rep   #$20
             mx    %00
             bra   :fit
+:ok0        lda   T0
 :ok         sta   T0
-            lda   #CellW
+            lda   CW
             sec
             sbc   T0
             lsr
@@ -1335,14 +1386,14 @@ CellXY      ldx   #0                ; column, row
 :cx         dey
             bmi   :cxd
             clc
-            adc   #CellW
+            adc   CW
             bra   :cx
 :cxd        sta   CellX
             lda   #Margin
 :cy         dex
             bmi   :cyd
             clc
-            adc   #CellH
+            adc   RH
             bra   :cy
 :cyd        clc
             adc   TopOff
@@ -1592,8 +1643,53 @@ DefaultName sta   T6
             sta   (SP2),y
             rep   #$20
             mx    %00
-:x          rts
+:x          ldx   SP2               ; (no '=' or a leading '#' from a file name)
+            jmp   SafeName
 SysTx       asc   '.SYSTEM'
+
+* BadChar: A = a character for a name, X = where: carry set if it would
+* break the slots file ('=' ends a name, ']' a page's, and a line that
+* starts with # ; @ or [ is a note, a setting or a page)
+BadChar     cmp   #'='
+            beq   :bad
+            cmp   #']'
+            beq   :bad
+            cpx   #0
+            bne   :ok
+            cmp   #'#'
+            beq   :bad
+            cmp   #';'
+            beq   :bad
+            cmp   #'@'
+            beq   :bad
+            cmp   #'['
+            beq   :bad
+:ok         clc
+            rts
+:bad        sec
+            rts
+
+* SafeName: X = a C string (this bank): what BadChar refuses made '-'
+SafeName    stx   SafeP
+            stz   SafeI
+:l          ldx   SafeP
+            lda   |0,x
+            and   #$FF
+            beq   :x
+            ldx   SafeI
+            jsr   BadChar
+            bcc   :n
+            ldx   SafeP
+            sep   #$20
+            mx    %10
+            lda   #'-'
+            sta   |0,x
+            rep   #$20
+            mx    %00
+:n          inc   SafeP
+            inc   SafeI
+            bra   :l
+:x          rts
 
 *-------------------------------------------------------------
 * The slots file: name=path lines (CR or LF); # or ; starts a note
@@ -1621,7 +1717,7 @@ NextLine    lda   FPos
             cmp   #$0A
             beq   :eol
             cpx   #LineMax
-            bcs   :c                ; (too long: the rest dropped)
+            bcs   :long             ; (too long: the rest dropped)
             sta   LineBuf,x         ; (and a zero after it)
             inx
             bra   :c
@@ -1630,16 +1726,21 @@ NextLine    lda   FPos
             sta   LineBuf,x
             clc
             rts
+:long       inc   Trimmed
+            bra   :c
 :end        sec
             rts
 
 * LoadSlots: the file into pages (carry: none yet, the first start)
 LoadSlots   stz   NSlots
+            stz   Trimmed
             lda   #1
             sta   NGroups
             stz   CurG
             stz   MLen
             stz   ViewMode
+            lda   #1
+            sta   ShowNums
             stz   PageOff
             stz   PageLen
             ldx   #DefPageTx
@@ -1655,9 +1756,10 @@ LoadSlots   stz   NSlots
             lda   EOFParms+4
             ldx   EOFParms+6
             bne   :max
-            cmp   #MasterMax
+            cmp   #MasterMax+1
             bcc   :n
-:max        lda   #MasterMax
+:max        inc   Trimmed           ; (longer: the rest left out)
+            lda   #MasterMax
 :n          sta   RWParms+8
             stz   RWParms+10
             stz   RWParms+12
@@ -1699,6 +1801,8 @@ SplitFile   stz   FPos
             bra   :line
 :set        lda   LineBuf+1         ; @view=N
             and   #$FF
+            cmp   #'n'
+            beq   :nums
             cmp   #'v'
             bne   :line
             lda   LineBuf+6
@@ -1708,6 +1812,14 @@ SplitFile   stz   FPos
             cmp   #3
             bcs   :line
             sta   ViewMode
+            bra   :line
+:nums       lda   LineBuf+9         ; @numbers=N (0: hidden)
+            and   #$FF
+            sec
+            sbc   #'0'
+            cmp   #2
+            bcs   :line
+            sta   ShowNums
             bra   :line
 :hdr        jsr   NewHeader
             bra   :line
@@ -1725,6 +1837,7 @@ NewHeader   lda   HdrSeen
 :new        lda   NGroups
             cmp   #MaxGroups
             bcc   :add
+            inc   Trimmed           ; (its name is lost)
             rts
 :add        sta   WPage
             asl
@@ -1783,7 +1896,7 @@ PageNameAddr asl
 * AppendLine: LineBuf as a line of page WPage (the last one in Master)
 AppendLine  lda   PageLines
             cmp   #MaxSlots
-            bcs   :x
+            bcs   :trim
             ldx   #0
 :l          lda   LineBuf,x
             and   #$FF
@@ -1795,7 +1908,7 @@ AppendLine  lda   PageLines
             adc   MLen
             inc
             cmp   #MasterMax
-            bcs   :x
+            bcs   :trim
             ldy   MLen
             sty   T3
             ldx   #0
@@ -1825,7 +1938,9 @@ AppendLine  lda   PageLines
             adc   T3
             sta   PageLen,x
             inc   PageLines
-:x          rts
+            rts
+:trim       inc   Trimmed           ; (more than a page or Master holds)
+            rts
 
 * ParsePage: A = a page: its lines into the slot arrays (NSlots from 0)
 ParsePage   asl
@@ -2064,25 +2179,29 @@ MvpOp       db    $44,0,0
 MvnOp       db    $54,0,0
             rts
 
-* SaveSlots: the file written again
+* SaveSlots: the file written again: carry set if it could not be.
+* It is written as Launcher.New first, and only when that is all on
+* the disk does it take the old file's place, so a full disk keeps
+* the old file as it was.
 SaveSlots   jsr   SerializePage
             bcc   :ok
             rts
-:ok         jsr   ComposeFile
+:ok         jsr   KeepOld
+            jsr   ComposeFile
             sty   FileLen
-            lda   #SlotsFile
-            ldx   #DestParms
-            jsr   SetPath
-            GSOS  _DestroyGS;DestParms
-            lda   #SlotsFile
+            jsr   :killnew          ; (one left from a save that failed)
+            lda   #NewFile
             ldx   #CreateParms
             jsr   SetPath
             GSOS  _CreateGS;CreateParms
-            bcs   :err
-            ldx   #SlotsFile
+            bcc   :made
+            jmp   :err
+:made       ldx   #NewFile
             lda   #2
             jsr   OpenFile
-            bcs   :err
+            bcc   :open
+            jmp   :errn
+:open
             lda   #LoadBuf
             sta   RWParms+4
             lda   MyBank
@@ -2091,13 +2210,61 @@ SaveSlots   jsr   SerializePage
             sta   RWParms+8
             stz   RWParms+10
             GSOS  _WriteGS;RWParms
-            php
+            bcs   :errc
+            lda   RWParms+12        ; (all of it written?)
+            cmp   FileLen
+            bne   :errc
             GSOS  _CloseGS;CloseParms
-            plp
+            bcs   :errn
+            lda   #SlotsFile        ; the old one out, the new one in
+            ldx   #DestParms
+            jsr   SetPath
+            GSOS  _DestroyGS;DestParms
+            lda   #NewFile
+            sta   CPParms+2
+            lda   #SlotsFile
+            sta   CPParms+6
+            lda   MyBank
+            sta   CPParms+4
+            sta   CPParms+8
+            GSOS  _ChangePathGS;CPParms
             bcs   :err
+            clc
             rts
+:errc       GSOS  _CloseGS;CloseParms
+:errn       jsr   :killnew
 :err        ldx   #SaveErrTx
+            jsr   Alert
+            sec
+            rts
+:killnew    lda   #NewFile
+            ldx   #DestParms
+            jsr   SetPath
+            GSOS  _DestroyGS;DestParms
+            rts
+
+* KeepOld: if loading the file left lines out (too many, too long, the
+* file too big), it is renamed Launcher.Old before the first save
+* writes over it, and an alert says so
+KeepOld     lda   Trimmed
+            beq   :x
+            stz   Trimmed
+            lda   #OldFile
+            ldx   #DestParms
+            jsr   SetPath
+            GSOS  _DestroyGS;DestParms
+            lda   #SlotsFile
+            sta   CPParms+2
+            lda   #OldFile
+            sta   CPParms+6
+            lda   MyBank
+            sta   CPParms+4
+            sta   CPParms+8
+            GSOS  _ChangePathGS;CPParms
+            bcs   :x
+            ldx   #KeptTx
             jmp   Alert
+:x          rts
 
 * ComposeFile: LoadBuf = the whole file; Y = its length
 ComposeFile lda   #LoadBuf
@@ -2115,6 +2282,21 @@ ComposeFile lda   #LoadBuf
             iny
             bra   :v
 :vd         lda   ViewMode
+            ora   #'0'
+            sta   (OPtr),y
+            iny
+            lda   #$0D
+            sta   (OPtr),y
+            iny
+            ldx   #NumsKey          ; @numbers=N
+:nk         lda   |0,x
+            and   #$FF
+            beq   :nkd
+            sta   (OPtr),y
+            inx
+            iny
+            bra   :nk
+:nkd        lda   ShowNums
             ora   #'0'
             sta   (OPtr),y
             iny
@@ -2172,6 +2354,7 @@ ComposeFile lda   #LoadBuf
 :done       ldy   CIdx
             rts
 ViewKey     asc   'view=',00
+NumsKey     asc   '@numbers=',00
 
 * CountLines: A = a page: how many lines it has
 CountLines  asl
@@ -2387,20 +2570,20 @@ MovePage    lda   NGroups
 
 * RemoveMissing: the slots (on this page) whose apps are gone
 CleanSlots  stz   AddN
-            stz   T6
-:l          lda   T6
+            stz   CleanI            ; (its own index: RemoveCore uses T6)
+:l          lda   CleanI
             cmp   NSlots
             bcs   :done
             asl
             tax
             lda   SlotOK,x
             bne   :next
-            lda   T6
+            lda   CleanI
             sta   Sel
             jsr   RemoveCore
             inc   AddN
             bra   :l
-:next       inc   T6
+:next       inc   CleanI
             bra   :l
 :done       lda   AddN
             bne   :some
@@ -2433,6 +2616,7 @@ CountLaunch lda   CurI
             inc
             sta   SlotCount,x
 :s          jsr   SaveSlots
+            bcs   :x                ; (not saved: one alert, not two)
             lda   #SlotsFile
             ldx   #GFIParms
             jsr   SetPath
@@ -2474,7 +2658,19 @@ ViewChecks  stz   T6
             lda   T6
             cmp   #3
             bcc   :l
+            lda   ShowNums          ; Show Numbers: checked when they show
+            pha
+            pea   iNums
+            Tool  _CheckMItem
             rts
+
+* ToggleNums: the numbers 1-9 in the cells shown or hidden
+ToggleNums  lda   ShowNums
+            eor   #1
+            sta   ShowNums
+            jsr   ViewChecks
+            jsr   SaveSlots
+            jmp   Redraw
 
 * ThirdLine: X = the text for the third line of slot CurI
 ThirdLine   lda   ViewMode
@@ -2673,7 +2869,7 @@ AddLine     ldx   #0                ; where is the '='?
             cmp   #'|'
             beq   :pe
             cpy   #PathMax+2
-            bcs   :x                ; (too long)
+            bcs   :long             ; (too long)
             sep   #$20
             mx    %10
             sta   (SP2),y
@@ -2719,6 +2915,8 @@ AddLine     ldx   #0                ; where is the '='?
 :named      jsr   ParseExtras
             inc   NSlots
 :x          rts
+:long       inc   Trimmed
+            rts
 
 * ParseExtras: after the path in LineBuf (T6 its end): |count|last used
 ParseExtras ldx   T6
@@ -4633,6 +4831,9 @@ Sel         dw    $FFFF             ; the slot chosen in Edit mode
 EditMode    dw    0
 Cols        dw    0
 Rows        dw    0
+CW          dw    CellW             ; a cell's width and height (Layout)
+RH          dw    CellH
+WinY        dw    WinTop            ; its content's top on the screen
 WinW        dw    0
 WinH        dw    0
 WinL        dw    0
@@ -4745,6 +4946,13 @@ NameRes     dw    68                ; buffer size, then a GS/OS string
 
 SlotsFile   dw    16
             asc   '9:Launcher.Slots'
+NewFile     dw    14
+            asc   '9:Launcher.New'
+OldFile     dw    14
+            asc   '9:Launcher.Old'
+CPParms     dw    2
+            adrl  0                 ; path
+            adrl  0                 ; new path
 FinderPath  dw    15
             asc   '*:System:Finder'
 
@@ -4911,7 +5119,8 @@ PageMenu    asc   '>>  Page  \N5',00
 ViewMenu    asc   '>>  View  \N6',00
             asc   '--Show File Date\N285',00
             asc   '--Show Last Used\N286',00
-            asc   '--Show Launch Count\N287',00
+            asc   '--Show Launch Count\N287V',00
+            asc   '--Show Numbers\N291',00
             asc   '.',00
 HelpMenu    asc   '>>  Help  \N4',00
             asc   '--Starting Apps\N267',00
@@ -4975,7 +5184,7 @@ P6d         asc   'Page menu: New, Rename and Remove Page (its slots go, not the
 P6e         asc   'Move Slot to Next Page (Edit Slots first, then pick the slot).',00
 P6f         asc   'View menu: the third line under a name shows the date of the file, when',00
 P6g         asc   'the app was last started from GSLauncher, or how often it was started.',00
-P6h         asc   'Keys 1 to 9 start the slot with that number (in Edit Slots: pick it).',00
+P6h         asc   'Keys 1-9 start that slot (Edit Slots: pick it). Show Numbers: View menu.',00
 P6i         asc   '(Click or press a key.)',00
 Page4       da    P4a,P4b,P4c,P4d,P4e,P4f,0
 P4a         asc   'The Slots File',00
@@ -5008,6 +5217,10 @@ FullTx      asc   '33/All 18 slots are taken. Remove one first.'
             asc   '/^#0',00
 LongTx      asc   '43/That path is too long.'
             asc   '/^#0',00
+KeptTx      asc   '43/Launcher.Slots held more than GSLauncher can keep,'
+            asc   ' so some lines were left out. The file as it was is'
+            asc   ' kept as Launcher.Old.'
+            asc   '/^#0',00
 SaveErrTx   asc   '43/The slots could not be saved'
             asc   ' (Launcher.Slots).'
             asc   '/^#0',00
@@ -5033,6 +5246,10 @@ RowY        dw    0
 BtnX        dw    0
 AddI        dw    0
 AddN        dw    0
+CleanI      dw    0
+SafeP       dw    0
+SafeI       dw    0
+Trimmed     dw    0                 ; (lines left out when the file was read)
 DupI        dw    0
 FirstRun    dw    0
 OnbRect     dw    0,0,176,560
@@ -5083,6 +5300,7 @@ NGroups     dw    1
 CurG        dw    0
 MLen        dw    0
 ViewMode    dw    0
+ShowNums    dw    1                 ; (the numbers 1-9 in the cells)
 TopOff      dw    0
 FPos        dw    0
 FEnd        dw    0

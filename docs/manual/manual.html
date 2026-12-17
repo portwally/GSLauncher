@@ -153,7 +153,7 @@
     <p>Click a slot. One click is enough. The screen clears, and the program starts.</p>
 
     <h2>With the keyboard</h2>
-    <p>Press the number key shown at the top left of a slot: <kbd>1</kbd> starts the first program, <kbd>2</kbd> the second, and so on up to <kbd>9</kbd>. Slots after the ninth have no key; start those with the mouse.</p>
+    <p>Press the number key shown at the top left of a slot: <kbd>1</kbd> starts the first program, <kbd>2</kbd> the second, and so on up to <kbd>9</kbd>. Slots after the ninth have no key; start those with the mouse. The keys work even when the numbers are hidden (see Show Numbers, Chapter 6).</p>
 
     <h2>Coming back</h2>
     <p>When you quit the program, GSLauncher appears again, just as you left it. You don&rsquo;t pass through the Finder.</p>
@@ -377,6 +377,9 @@
     <p>How many times you have started the program from GSLauncher, such as <i>42 launches</i>. A program you have not started yet says <i>never used</i>.</p>
     <p>GSLauncher counts every start, whichever view you use, so you can switch between the three at any time. A slot keeps its count when you rename it or move it. If you give it another program with Change Slot, the count starts again.</p>
     <div class="note"><span class="nt">By the way</span>Only starts from GSLauncher are counted. Starting a program from the Finder doesn&rsquo;t change its count.</div>
+
+    <h2>Show Numbers</h2>
+    <p>The numbers at the top left of the first nine slots show which key starts each one. If you know them by heart, or never use them, choose Show Numbers to take its check mark away and hide them. The keys still work. Choose it again to bring them back.</p>
   </div>
 </section>
 
@@ -467,11 +470,13 @@
     <p>The file has one line for each thing GSLauncher remembers:</p>
     <table class="keys ref">
       <tr><td><kbd>@view=2</kbd></td><td>The View menu&rsquo;s choice: 0 for the file date, 1 for last used, 2 for the launch count</td></tr>
+      <tr><td><kbd>@numbers=1</kbd></td><td>Show Numbers: 1 shows the key numbers, 0 hides them</td></tr>
       <tr><td><kbd>[Tools]</kbd></td><td>A page and its name. The slots on the lines below belong to it.</td></tr>
       <tr><td><kbd>Name=path</kbd></td><td>A slot: the name under the icon, an equal sign, and the path to the program</td></tr>
     </table>
     <p>A small file looks like this:</p>
     <pre class="listing">@view=0
+@numbers=1
 [Tools]
 Writer=*:Apps:Writer:Writer
 Paint=*:Apps:Paint:Paint|12|04 Nov 09:20
@@ -491,6 +496,7 @@ Chess=:Games.Disk:Chess:Chess.System</pre>
       <li>A line with only a path, without a name and an equal sign, gets the file&rsquo;s name.</li>
       <li>Lines can end with a Return or a line feed, so a file from another computer works.</li>
       <li>Slots before the first page line go onto a page called Apps.</li>
+      <li>GSLauncher keeps up to 4 pages of 18 slots and 7000 characters in all. If the file holds more, or a line is too long, GSLauncher renames it <i>Launcher.Old</i> before it writes the file again, and tells you, so nothing of yours is lost.</li>
     </ul>
     <div class="warning"><span class="nt">Warning</span>GSLauncher writes the whole file again when you change a slot or start a program. Notes of your own in the file (lines that start with # or a semicolon) are not kept.</div>
 
@@ -544,6 +550,7 @@ Chess=:Games.Disk:Chess:Chess.System</pre>
       <tr><td>Show File Date</td><td>The third line shows when the file was last changed</td></tr>
       <tr><td>Show Last Used</td><td>The third line shows when you last started the program</td></tr>
       <tr><td>Show Launch Count</td><td>The third line shows how many times you started it</td></tr>
+      <tr><td>Show Numbers</td><td>Shows or hides the key numbers 1 to 9 in the slots</td></tr>
     </table>
 
     <h2>The Edit menu</h2>
@@ -594,7 +601,8 @@ Chess=:Games.Disk:Chess:Chess.System</pre>
       <tr><td>A program has the plain icon</td><td>No Finder icon was found for it. See Chapter 8.</td></tr>
       <tr><td>A program does not come back to GSLauncher</td><td>It does not quit in the usual way. Make GSLauncher the startup program (Chapter 7), and restart to come back.</td></tr>
       <tr><td>Find Apps opens every time</td><td>GSLauncher cannot write its slots file. Make sure its disk is not locked and has room.</td></tr>
-      <tr><td>&ldquo;The slots could not be saved&rdquo;</td><td>The same: the disk is locked or full.</td></tr>
+      <tr><td>&ldquo;The slots could not be saved&rdquo;</td><td>The same: the disk is locked or full. The file as it was is still there.</td></tr>
+      <tr><td>A name will not take a character</td><td>Names cannot hold an equal sign or a <i>]</i>, or start with <i>#</i>, <i>;</i>, <i>@</i> or <i>[</i>: those mean something in the slots file.</td></tr>
       <tr><td>Find Apps does not list a program</td><td>It is in the System folder, more than seven folders deep, or not an application or a ProDOS 8 system file. Add it with Add App.</td></tr>
       <tr><td>The number keys do nothing</td><td>There is no slot with that number on this page.</td></tr>
       <tr><td>A click picks a slot but does not start it</td><td>Edit Slots is on. Press <kbd>Escape</kbd>.</td></tr>

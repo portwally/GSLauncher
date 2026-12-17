@@ -85,6 +85,7 @@ _SFGetFile2 equ   $0E17
 * GS/OS (class 1)
 _CreateGS   equ   $2001
 _DestroyGS  equ   $2002
+_ChangePathGS equ $2004
 _GetFileInfoGS equ $2006
 _OpenGS     equ   $2010
 _ReadGS     equ   $2012
@@ -134,13 +135,17 @@ IconMax     equ   768               ; (a slot's icon record, at most)
 MasterMax   equ   7000              ; (the slots file, at most)
 LineMax     equ   300
 
-* the window: cells of CellW x CellH, 3 to 5 a row
+* the window: cells of CellW x CellH, 3 to 5 a row (6 of CellW6)
 CellW       equ   120
 CellH       equ   52
+CellW6      equ   104               ; (6 a row: more than 15 slots)
+CellHMin    equ   50                ; (rows when 3 of 52 don't fit under tabs)
 Margin      equ   6
 MinCols     equ   3
 MaxCols     equ   5
 WinTop      equ   40                ; (its content's top on the screen)
+WinTopMin   equ   26                ; (as high as it goes: under the menu bar)
+WinRoom     equ   200-WinTopMin     ; (its content's height, at most)
 
 * direct page (ours, from the loader)
 IPtr        equ   $00               ; long: the icon file buffer (64K)

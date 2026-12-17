@@ -87,7 +87,7 @@ With more than one page, tabs show across the top of the window. Click a tab or 
 
 ## View
 
-The **View** menu chooses the line under each app's name: **Show File Date**, **Show Last Used** (when you last started it from GSLauncher) or **Show Launch Count**. The choice is kept.
+The **View** menu chooses the line under each app's name: **Show File Date**, **Show Last Used** (when you last started it from GSLauncher) or **Show Launch Count**. **Show Numbers** shows or hides the key numbers 1-9 in the slots (the keys work either way). The choices are kept.
 
 ## Restart and Shut Down
 
@@ -100,6 +100,7 @@ The slots are kept in `Launcher.Slots`, a text file in the same folder as GSLaun
 ```
 # comments start with # or ;
 @view=0
+@numbers=1
 [Work]
 Word Processor=*:Apps:Writer:Writer
 Paint=*:Apps:Paint:Paint
@@ -109,11 +110,15 @@ Terminal=*:Comms:Term.System|12|04 Nov 09:20
 
 - `[Name]` starts a page; slots before the first one are on a page called Apps.
 - `@view=N` is the View menu's choice (0 file date, 1 last used, 2 launch count).
+- `@numbers=N` is Show Numbers (1 the key numbers show, 0 they don't; 1 if the line is missing).
 - `|12|04 Nov 09:20` after a path is the launch count and the time of the last launch. GSLauncher writes it, and you can leave it out.
 
 - A path is an ordinary GS/OS path. A leading `*` stands for the disk you started from (`*:` is the boot volume), so the file keeps working if the disk is renamed.
 - If there is no `name=`, the file's name is used (without a trailing `.SYSTEM`).
 - Lines can end with CR or LF.
+- Names can't contain `=` or `]` or start with `#`, `;`, `@` or `[`. The name box refuses them, and a name taken from a file name has them changed to `-`.
+- GSLauncher writes `Launcher.New` and then renames it, so a full or locked disk leaves the old file as it was.
+- If the file holds more than GSLauncher keeps (4 pages, 18 slots a page, 7000 bytes, lines of 300 characters), it is renamed `Launcher.Old` before the next save, and an alert says so.
 - Without a `Launcher.Slots` file (the first start), GSLauncher opens Find Apps. You can also add applications from the File menu at any time.
 
 ## Icons
