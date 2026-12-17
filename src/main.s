@@ -3120,10 +3120,32 @@ FindIcon    sta   CurI
             rts
 :ok         lda   SlotType,x
             sta   CurType
+            stz   IcMode            ; (the large icon, for the slot)
             lda   CurI
             jsr   PathOf
             sta   SP1
-            jsr   LastSep
+            jsr   SetAppName
+            bcc   :sep
+            rts
+:sep        ldx   DirLen            ; its folder's Icons
+            jsr   CopyPart
+            jsr   ScanDir
+            bcc   :x
+            lda   CurI              ; (SP1 used meanwhile)
+            jsr   PathOf
+            sta   SP1
+            jsr   RootSep           ; then its disk's
+            bcs   :x
+            cpy   DirLen
+            beq   :x                ; (the same folder)
+            tyx
+            jsr   CopyPart
+            jsr   ScanDir
+:x          rts
+
+* SetAppName: SP1 = a path: DirLen = where its last ':' is, AppName =
+* the file's name in capitals (carry set: no ':')
+SetAppName  jsr   LastSep
             bcc   :sep
             rts
 :sep        sta   DirLen
@@ -3152,18 +3174,16 @@ FindIcon    sta   CurI
             iny
             bra   :an
 :and        stz   AppName,x         ; (a zero word)
-            ldx   DirLen            ; its folder's Icons
-            jsr   CopyPart
-            jsr   ScanDir
-            bcc   :x
-            lda   CurI              ; (SP1 used meanwhile)
-            jsr   PathOf
-            sta   SP1
-            ldy   #1                ; the disk's: the second ':' or '/'
+            clc
+            rts
+
+* RootSep: SP1 = a path: Y = where its disk's name ends (the second ':'
+* or '/'; carry set: none)
+RootSep     ldy   #1
 :fs         lda   (SP1)
             sta   T5
             cpy   T5
-            bcs   :x
+            bcs   :no
             phy
             iny
             iny
@@ -3171,15 +3191,13 @@ FindIcon    sta   CurI
             ply
             and   #$FF
             jsr   IsSep
-            beq   :root
+            beq   :yes
             iny
             bra   :fs
-:root       cpy   DirLen
-            beq   :x                ; (the same folder)
-            tyx
-            jsr   CopyPart
-            jsr   ScanDir
-:x          rts
+:yes        clc
+            rts
+:no         sec
+            rts
 
 
 * CopyPart: the first X characters of the GS/OS string at SP1 into
@@ -3355,7 +3373,8 @@ MatchIcons  lda   #26               ; (past the file's header)
             lda   [IPtr],y
             beq   :ty
             cmp   CurType
-            bne   :skip
+            beq   :ty
+            jmp   :skip
 :ty         lda   IPos              ; its name (a pattern; none: skip it)
             clc
             adc   #66
@@ -3396,7 +3415,12 @@ MatchIcons  lda   #26               ; (past the file's header)
             clc
             adc   #8
             sta   T2
-            lda   CurI
+            lda   IcMode            ; (Find Apps: its small icon instead)
+            beq   :big
+            jsr   SmallIcon
+            bcs   :skip
+            rts
+:big        lda   CurI
             jsr   IconOf
             tax
             ldy   T1
@@ -3422,6 +3446,58 @@ MatchIcons  lda   #26               ; (past the file's header)
             bcs   :no
             sta   IPos
             jmp   :e
+:no         sec
+            rts
+
+* SmallIcon: the small icon after the large one (T1 its start, T2 its
+* length) copied for found app CurFound (FoundIc 1): carry clear
+SmallIcon   lda   T1
+            clc
+            adc   T2
+            sta   T3                ; (where it starts)
+            inc
+            inc
+            tay
+            lda   [IPtr],y          ; its size
+            cmp   #SmIcMax-8/2      ; (Merlin: left to right)
+            bcs   :no
+            asl
+            clc
+            adc   #8
+            sta   T4                ; (its length)
+            clc
+            adc   T3
+            bcs   :no
+            sta   T0
+            lda   IPos              ; (inside the entry?)
+            clc
+            adc   ELen
+            cmp   T0
+            bcc   :no
+            lda   CurFound
+            jsr   SmIcAddr
+            lda   Ptr               ; Ptr less T3: the same Y for both
+            sec
+            sbc   T3
+            sta   Ptr
+            lda   Ptr+2
+            sbc   #0
+            sta   Ptr+2
+            ldy   T3
+:c          lda   [IPtr],y          ; (an even number of bytes)
+            sta   [Ptr],y
+            iny
+            iny
+            dec   T4
+            dec   T4
+            bne   :c
+            lda   CurFound
+            asl
+            tax
+            lda   #1
+            sta   FoundIc,x
+            clc
+            rts
 :no         sec
             rts
 
@@ -3474,7 +3550,8 @@ PatMatch    ldx   #0
 * and lists them with check boxes; the ones checked become slots.
 * Two steps in one window: which disks, then which apps.
 *-------------------------------------------------------------
-FindApps    jsr   ListVols
+FindApps    jsr   FoundMem
+            jsr   ListVols
             stz   NFound
             stz   OState
             stz   OTop
@@ -3516,16 +3593,256 @@ FindApps    jsr   ListVols
             bra   :draw
 :n4         cmp   #4
             bne   :n5
-            jmp   OnbClose          ; Cancel
+            jsr   OnbClose          ; Cancel
+            jmp   FreeFound
 :n5         cmp   #5
             bne   :n6
             lda   OState            ; Add Selected
             beq   :wait
             jsr   OnbClose
-            jmp   AddSelected
+            jsr   AddSelected
+            jmp   FreeFound
 :n6         jsr   OnbScroll         ; the scroll bar and the arrow keys
             jsr   OnbDrawList
             jmp   :wait
+
+* FoundMem: 64K for the list of found apps and their small icons, so
+* the icon files can be read meanwhile (none free: the list goes in
+* the icon buffer, and no icons)
+FoundMem    stz   NoIcons
+            pha
+            pha
+            pea   1                 ; $10000 bytes
+            pea   0
+            lda   UserID
+            pha
+            pea   $C000             ; locked, fixed
+            pea   0
+            pea   0
+            Tool  _NewHandle
+            plx
+            ply
+            bcs   :none
+            stx   FHand
+            sty   FHand+2
+            stx   Ptr
+            sty   Ptr+2
+            lda   [Ptr]
+            sta   FBase
+            ldy   #2
+            lda   [Ptr],y
+            sta   FBase+2
+            rts
+:none       inc   NoIcons
+            lda   IPtr
+            sta   FBase
+            lda   IPtr+2
+            sta   FBase+2
+            rts
+
+FreeFound   lda   NoIcons
+            bne   :x
+            PushLongAt FHand
+            Tool  _DisposeHandle
+:x          rts
+
+* FoundIcons: the small icons of the apps found. First each app's own
+* folder's Icons, then each disk's Icons, read once for all its apps.
+FoundIcons  lda   NoIcons
+            bne   :x
+            lda   NFound
+            bne   :go
+:x          rts
+:go         PushLong InfoRect
+            Tool  _EraseRect
+            lda   #12
+            sta   PX
+            lda   #OInfoY
+            sta   PY
+            ldx   #IconsFTx
+            jsr   DrawAt
+            lda   #1
+            sta   IcMode
+            stz   FoundI
+:p1         lda   FoundI
+            cmp   NFound
+            bcs   :p2
+            jsr   FoundSetup
+            bcs   :n1
+            lda   DirLen
+            cmp   FRoot
+            beq   :n1               ; (at the top of its disk: later)
+            ldx   DirLen
+            jsr   CopyPart
+            jsr   ScanDir
+:n1         inc   FoundI
+            bra   :p1
+:p2         stz   FoundI
+:l2         lda   FoundI
+            cmp   NFound
+            bcs   :done
+            asl
+            tax
+            lda   FoundIc,x
+            bne   :n2
+            lda   FoundI
+            jsr   FoundSetup
+            bcs   :n2x
+            ldx   FRoot
+            stx   RootLen
+            jsr   CopyPart          ; ScanPath: its disk's Icons
+            jsr   ScanDirAll
+            jsr   MarkTried         ; (the others there: none found)
+            bra   :n2
+:n2x        lda   FoundI
+            asl
+            tax
+            lda   #2
+            sta   FoundIc,x
+:n2         inc   FoundI
+            bra   :l2
+:done       stz   IcMode
+            rts
+
+* FoundSetup: A = a found app: CurFound, CurType, FPath (its path, SP1
+* at it), AppName, DirLen, FRoot (carry set: no ':' in it)
+FoundSetup  sta   CurFound
+            asl
+            tax
+            lda   FoundType,x
+            sta   CurType
+            lda   CurFound
+            jsr   FoundPtr
+            lda   [Ptr]
+            inc
+            inc
+            sta   T3
+            ldy   #0
+            sep   #$20
+            mx    %10
+:c          cpy   T3
+            bcs   :d
+            lda   [Ptr],y
+            sta   FPath,y
+            iny
+            bra   :c
+:d          rep   #$20
+            mx    %00
+            lda   #FPath
+            sta   SP1
+            jsr   SetAppName
+            bcs   :x
+            jsr   RootSep
+            bcs   :x
+            sty   FRoot
+            clc
+:x          rts
+
+* ScanDirAll: every icon file in ScanPath read once, matched against
+* every app on that disk with no icon yet (MatchAll)
+ScanDirAll  ldx   #ScanPath
+            lda   #1
+            jsr   OpenFile
+            bcc   :open
+            rts
+:open       lda   OpenParms+2
+            sta   DirRef
+            sta   DirParms+2
+:next       lda   #1
+            sta   DirParms+6        ; base 1, displacement 1: the next
+            sta   DirParms+8
+            GSOS  _GetDirEntryGS;DirParms
+            bcs   :end
+            lda   DirParms+16
+            cmp   #tICN
+            bne   :next
+            lda   DirParms+20       ; (64K at most)
+            bne   :next
+            lda   DirParms+18
+            beq   :next
+            sta   IconLen
+            jsr   FilePathOf
+            bcs   :next
+            jsr   LoadIcons
+            bcs   :next
+            jsr   MatchAll
+            bra   :next
+:end        lda   DirRef
+            sta   CloseParms+2
+            GSOS  _CloseGS;CloseParms
+            rts
+
+* MatchAll: the icon file in memory against the apps from FoundI on,
+* on the same disk, with no icon yet
+MatchAll    lda   FoundI
+            sta   MatchJ
+:l          lda   MatchJ
+            cmp   NFound
+            bcs   :x
+            asl
+            tax
+            lda   FoundIc,x
+            bne   :n
+            lda   MatchJ
+            jsr   SameRoot
+            bcs   :n
+            lda   MatchJ
+            jsr   FoundSetup
+            bcs   :n
+            jsr   MatchIcons
+:n          inc   MatchJ
+            bra   :l
+:x          rts
+
+* MarkTried: the apps from FoundI on, on that disk, still without an
+* icon: none to be found (FoundIc 2)
+MarkTried   lda   FoundI
+            sta   MatchJ
+:l          lda   MatchJ
+            cmp   NFound
+            bcs   :x
+            asl
+            tax
+            lda   FoundIc,x
+            bne   :n
+            lda   MatchJ
+            jsr   SameRoot
+            bcs   :n
+            lda   MatchJ
+            asl
+            tax
+            lda   #2
+            sta   FoundIc,x
+:n          inc   MatchJ
+            bra   :l
+:x          rts
+
+* SameRoot: A = a found app: carry clear if it is on the disk whose name
+* is the first RootLen characters of ScanPath
+SameRoot    jsr   FoundPtr
+            lda   [Ptr]
+            cmp   RootLen
+            beq   :no
+            bcc   :no
+            ldy   #2
+            ldx   #0
+:c          cpx   RootLen
+            bcs   :sep
+            lda   [Ptr],y
+            eor   ScanPath+2,x
+            and   #$FF
+            bne   :no
+            inx
+            iny
+            bra   :c
+:sep        lda   [Ptr],y
+            and   #$FF
+            jsr   IsSep
+            bne   :no
+            clc
+            rts
+:no         sec
+            rts
 
 OnbOpen     pha
             pha
@@ -3996,7 +4313,10 @@ DrawRow     lda   RowI              ; its top: 36 + 12 a row
             sta   OnbR+6
             PushLong OnbR
             Tool  _PaintRect
-:text       jsr   RowText
+:text       lda   OState
+            beq   :vol
+            jmp   AppRow
+:vol        jsr   RowText
             lda   #30
             sta   PX
             lda   RowY
@@ -4005,6 +4325,117 @@ DrawRow     lda   RowI              ; its top: 36 + 12 a row
             sta   PY
             ldx   #MsgBuf
             jmp   DrawAt
+
+* AppRow: found app RowIdx: its small icon, its name and its path
+AppRow      lda   RowIdx
+            asl
+            tax
+            lda   FoundIc,x
+            cmp   #1
+            bne   :name
+            lda   RowIdx
+            jsr   SmIcAddr
+            ldy   #4                ; its height: in the row's 12?
+            lda   [Ptr],y
+            cmp   #12
+            bcs   :name
+            sta   T0
+            lda   #12
+            sec
+            sbc   T0
+            lsr
+            clc
+            adc   RowY
+            sta   T2
+            lda   Ptr+2
+            pha
+            lda   Ptr
+            pha
+            pea   0
+            pea   AppIconX
+            lda   T2
+            pha
+            Tool  _DrawIcon
+:name       lda   RowIdx
+            jsr   FoundName
+            lda   #AppNameX
+            sta   PX
+            lda   RowY
+            clc
+            adc   #10
+            sta   PY
+            ldx   #MsgBuf
+            jsr   DrawAt
+            jsr   RowText           ; its path
+            lda   #AppPathX
+            sta   PX
+            ldx   #MsgBuf
+            jmp   DrawAt
+
+* FoundName: A = a found app: MsgBuf = its file's name, without .SYSTEM
+FoundName   jsr   FoundPtr
+            lda   [Ptr]
+            sta   T3
+            tay
+:l          dey                     ; (its last ':')
+            bmi   :all
+            phy
+            iny
+            iny
+            lda   [Ptr],y
+            ply
+            and   #$FF
+            jsr   IsSep
+            bne   :l
+            iny
+            bra   :cp
+:all        ldy   #0
+:cp         ldx   #0
+:c          cpy   T3
+            bcs   :e
+            cpx   #NameMax
+            bcs   :e
+            phy
+            iny
+            iny
+            lda   [Ptr],y
+            ply
+            sep   #$20
+            mx    %10
+            sta   MsgBuf,x
+            rep   #$20
+            mx    %00
+            inx
+            iny
+            bra   :c
+:e          stz   MsgBuf,x
+            cpx   #8                ; ends in .SYSTEM? (and more before it)
+            bcc   :x
+            stx   T4
+            txa
+            sec
+            sbc   #7
+            tay
+            ldx   #0
+:s          lda   MsgBuf,y
+            and   #$FF
+            jsr   Upper
+            sep   #$20
+            mx    %10
+            cmp   SysTx,x
+            rep   #$20
+            mx    %00
+            bne   :x
+            iny
+            inx
+            cpx   #7
+            bcc   :s
+            lda   T4
+            sec
+            sbc   #7
+            tax
+            stz   MsgBuf,x
+:x          rts
 
 * RowText: MsgBuf = the text of item RowIdx
 RowText     lda   OState
@@ -4043,10 +4474,10 @@ RowText     lda   OState
             sta   T3
             ldy   #0
             lda   T3
-            cmp   #68
+            cmp   #PathShow
             bcc   :ac
-            sec                     ; (too long: the last 68)
-            sbc   #68
+            sec                     ; (too long: the last PathShow)
+            sbc   #PathShow
             tay
 :ac         ldx   #0
 :al         cpy   T3
@@ -4268,9 +4699,32 @@ FoundPtr    sta   T0
             clc
             adc   T1
             clc
-            adc   IPtr
+            adc   FBase
             sta   Ptr
-            lda   IPtr+2
+            lda   FBase+2
+            adc   #0
+            sta   Ptr+2
+            rts
+
+* SmIcAddr: A = a found app: Ptr = the place of its small icon (after
+* the paths: FoundOff + 200 an app)
+SmIcAddr    asl
+            asl
+            asl
+            sta   SmA               ; * 8
+            asl
+            asl
+            asl
+            sta   SmB               ; * 64
+            asl                     ; * 128
+            clc
+            adc   SmB
+            adc   SmA
+            adc   #FoundOff
+            clc
+            adc   FBase
+            sta   Ptr
+            lda   FBase+2
             adc   #0
             sta   Ptr+2
             rts
@@ -4474,7 +4928,8 @@ DoScan      PushLong OnbRect
 :go         jsr   ScanFolder
 :nv         inc   VolI
             bra   :v
-:done       lda   #1
+:done       jsr   FoundIcons
+            lda   #1
             sta   OState
             stz   OTop
             rts
@@ -4660,6 +5115,9 @@ StoreFound  lda   IsBoot
             asl
             tax
             stz   FoundSel,x
+            stz   FoundIc,x
+            lda   DirParms+16       ; (S16 or SYS, for its icon)
+            sta   FoundType,x
             inc   NFound
             rts
 
@@ -5233,6 +5691,17 @@ CaretTx     asc   '_',00
 OState      dw    0                 ; 0 which disks, 1 which apps
 OTop        dw    0
 NFound      dw    0
+FBase       adrl  0                 ; the found apps' list (FoundMem)
+FHand       adrl  0
+NoIcons     dw    0
+IcMode      dw    0                 ; (MatchIcons: 0 a slot's large icon, 1 a found app's small)
+CurFound    dw    0
+FoundI      dw    0
+MatchJ      dw    0
+FRoot       dw    0
+RootLen     dw    0
+SmA         dw    0
+SmB         dw    0
 NVols       dw    0
 BootIdx     dw    $FFFF
 BootLen     dw    0
@@ -5288,6 +5757,7 @@ FoundTx     asc   ' found. Check the ones to add.',00
 FullListTx  asc   ' (the list is full)',00
 BootTx      asc   '   (boot disk)',00
 ScanTx      asc   'Looking in ',00
+IconsFTx    asc   'Finding their icons ...',00
 SystemTx    asc   'SYSTEM',00
 ProDOSTx    asc   'PRODOS',00
 ScanP       ds    PathSz
@@ -5295,6 +5765,9 @@ RefStack    ds    MaxDepth*2+2
 VolRec      ds    MaxVols*36
 VolSel      ds    MaxVols*2
 FoundSel    ds    MaxFound*2
+FoundIc     ds    MaxFound*2        ; 0 not yet, 1 its small icon, 2 none
+FoundType   ds    MaxFound*2
+FPath       ds    PathSz
 BootStr     ds    40
 NGroups     dw    1
 CurG        dw    0

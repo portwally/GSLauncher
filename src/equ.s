@@ -166,6 +166,12 @@ OPtr        equ   $0C               ; word: where BuildLine writes
 
 * the Find Apps window (local coordinates)
 MaxFound    equ   100
+FoundOff    equ   MaxFound*260      ; (their small icons, after the paths)
+SmIcMax     equ   200               ; (a small icon record, at most)
+AppIconX    equ   28                ; (a found app's row: icon, name, path)
+AppNameX    equ   60
+AppPathX    equ   230
+PathShow    equ   40
 MaxVols     equ   16
 MaxDepth    equ   7
 RowsOnb     equ   8
