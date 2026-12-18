@@ -2,6 +2,8 @@
   "name": "GSLauncher",
   "disk": "build/GSLauncher.po",
   "folder": "GSLauncher",
+  "version": "1.3",
+  "build": 20,
   "homepage": "https://portwally.com/GSLauncher/",
   "manual": "https://portwally.com/GSLauncher/GSLauncher-Manual.pdf",
   "saves": ["Launcher.Slots"]

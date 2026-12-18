@@ -1,5 +1,5 @@
-GSLauncher 1.3
-==============
+GSLauncher, version 1.3, build 20
+=================================
 
 A program launcher for the Apple IIgs (GS/OS, System 6). One window shows
 your applications in a row, each with its Finder icon, its name and the date
